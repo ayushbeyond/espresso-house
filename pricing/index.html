@@ -7,12 +7,12 @@
 <meta name="description" content="Published nightly rates for the 1 BHK and 2 BHK at Espresso House, Saket Nagar, Indore, with housekeeping and every other charge listed up front.">
 <meta name="theme-color" content="#f6f0e6">
 <meta name="format-detection" content="telephone=no">
-<link rel="canonical" href="https://espresso-house.vercel.app/pricing/">
+<link rel="canonical" href="https://www.espressohouse.co.in/pricing/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Rates · Espresso House, Indore">
 <meta property="og:description" content="Fixed nightly rates for the 1 BHK and 2 BHK, with housekeeping and every charge listed up front.">
-<meta property="og:url" content="https://espresso-house.vercel.app/pricing/">
-<meta property="og:image" content="https://espresso-house.vercel.app/img/living.jpg">
+<meta property="og:url" content="https://www.espressohouse.co.in/pricing/">
+<meta property="og:image" content="https://www.espressohouse.co.in/img/living.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -490,37 +490,43 @@ var SHEET_ID = '1iPeyG_2n2vOY6W_dCHkPS_QBlY894u3d';
   }
   function pick(o,names){ for(var i=0;i<names.length;i++){ var k=norm(names[i]); if(o[k]!==undefined&&o[k]!==null&&o[k]!=='') return o[k]; } return null; }
 
-  /* ---------- Google Sheets (gviz JSONP: no CORS setup needed) ---------- */
-  var cbn=0;
+  /* ---------- Google Sheets (gviz script tag: no CORS setup needed) ----------
+     Some files (e.g. Excel files opened in Sheets) ignore responseHandler and always call
+     google.visualization.Query.setResponse, so both are handled. Tabs load one at a time,
+     so each reply can only belong to the tab just requested. */
+  var cbn=0, pending=null;
+  window.google=window.google||{}; google.visualization=google.visualization||{};
+  google.visualization.Query=google.visualization.Query||{};
+  google.visualization.Query.setResponse=function(res){ if(pending) pending(res); };
+  function parseRes(res){
+    var cols=res.table.cols||[], rows=(res.table.rows||[]).map(function(r){
+      return (r.c||[]).map(function(c){ if(!c) return null; if(typeof c.v==='number') return c.v; if(c.v===null||c.v===undefined) return c.f!=null?c.f:null; return typeof c.v==='string'?c.v:(c.f!=null?c.f:String(c.v)); });
+    });
+    var labels=cols.map(function(c){return txt(c.label);});
+    return labels.some(Boolean)?[labels].concat(rows):rows;
+  }
   function loadTab(id,tab){
     return new Promise(function(resolve,reject){
       var name='__ehs'+(++cbn), s=document.createElement('script'), done=false;
       var t=setTimeout(function(){ finish(); reject(new Error('timeout '+tab)); },9000);
-      function finish(){ done=true; clearTimeout(t); try{ delete window[name]; }catch(e){ window[name]=undefined; } if(s.parentNode) s.parentNode.removeChild(s); }
-      window[name]=function(res){
+      function finish(){ done=true; pending=null; clearTimeout(t); try{ delete window[name]; }catch(e){ window[name]=undefined; } if(s.parentNode) s.parentNode.removeChild(s); }
+      function handle(res){
         if(done) return; finish();
         if(!res||res.status==='error'||!res.table){ reject(new Error('sheet error '+tab)); return; }
-        var cols=res.table.cols||[], rows=(res.table.rows||[]).map(function(r){
-          return (r.c||[]).map(function(c){ if(!c) return null; if(typeof c.v==='number') return c.v; if(c.v===null||c.v===undefined) return c.f!=null?c.f:null; return typeof c.v==='string'?c.v:(c.f!=null?c.f:String(c.v)); });
-        });
-        var labels=cols.map(function(c){return txt(c.label);});
-        var out=labels.some(Boolean)?[labels].concat(rows):rows;
-        resolve(out);
-      };
+        resolve(parseRes(res));
+      }
+      window[name]=handle; pending=handle;
       s.onerror=function(){ if(!done){ finish(); reject(new Error('network '+tab)); } };
       s.src='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(id)+'/gviz/tq?headers=1&tqx=out:json;responseHandler:'+name+'&sheet='+encodeURIComponent(tab)+'&_='+Date.now();
       document.head.appendChild(s);
     });
   }
   function loadSheet(id){
-    return Promise.all(TABS.map(function(tab){
-      return loadTab(id,tab).catch(function(){ return null; });
-    })).then(function(res){
-      var data={}, got=0;
-      TABS.forEach(function(tab,i){ if(res[i]&&res[i].length>1){ data[tab]=res[i]; got++; } });
-      if(!data.Rates) throw new Error('Rates tab missing or empty');
-      return data;
+    var data={}, chain=Promise.resolve();
+    TABS.forEach(function(tab){
+      chain=chain.then(function(){ return loadTab(id,tab).then(function(r){ if(r&&r.length>1) data[tab]=r; },function(){}); });
     });
+    return chain.then(function(){ if(!data.Rates) throw new Error('Rates tab missing or empty'); return data; });
   }
 
   /* ---------- model ---------- */
